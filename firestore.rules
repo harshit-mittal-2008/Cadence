@@ -1,0 +1,390 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Shared Security Primitives
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBoardMember(boardId) {
+      return isSignedIn() && exists(/databases/$(database)/documents/boards/$(boardId)/members/$(request.auth.uid));
+    }
+
+    function isBoardOwner(boardId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/boards/$(boardId)/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/boards/$(boardId)/members/$(request.auth.uid)).data.role == 'owner';
+    }
+
+    // -------------------------------------------------------------------------
+    // Schema Validation Blueprints (no existing()/diff() inside helpers)
+    // -------------------------------------------------------------------------
+    function isValidPublicUser(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.uid is string && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.photoURL is string && data.photoURL.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateUserInfo(data) {
+      return data.keys().hasAll(['uid', 'email', 'themePreference', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'themePreference', 'createdAt', 'updatedAt'])
+        && data.uid is string && isValidId(data.uid)
+        && data.email is string && data.email.size() <= 200
+        && data.themePreference in ['light', 'dark', 'system']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserBoardRef(data) {
+      return data.keys().hasAll(['boardId', 'title', 'type', 'role', 'accentColor', 'joinedAt'])
+        && data.keys().hasOnly(['boardId', 'title', 'type', 'role', 'accentColor', 'joinedAt', 'pinned'])
+        && data.boardId is string && isValidId(data.boardId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.type in ['personal', 'team']
+        && data.role in ['owner', 'editor']
+        && data.accentColor in ['teal', 'amber', 'lavender', 'rose']
+        && data.joinedAt is timestamp
+        && (!('pinned' in data) || data.pinned is bool);
+    }
+
+    function isValidBoard(data) {
+      return data.keys().hasAll(['title', 'description', 'type', 'ownerId', 'accentColor', 'inviteCode', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'description', 'type', 'ownerId', 'accentColor', 'inviteCode', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.description is string && data.description.size() <= 400
+        && data.type in ['personal', 'team']
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.accentColor in ['teal', 'amber', 'lavender', 'rose']
+        && data.inviteCode is string && data.inviteCode.size() <= 32
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBoardMember(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'photoURL', 'role', 'inviteCodeUsed', 'joinedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'role', 'inviteCodeUsed', 'joinedAt'])
+        && data.uid is string && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.photoURL is string && data.photoURL.size() <= 500
+        && data.role in ['owner', 'editor']
+        && data.inviteCodeUsed is string && data.inviteCodeUsed.size() <= 32
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidBoardInvite(data) {
+      return data.keys().hasAll(['boardId', 'boardTitle', 'ownerId', 'active', 'createdAt'])
+        && data.keys().hasOnly(['boardId', 'boardTitle', 'ownerId', 'active', 'createdAt'])
+        && data.boardId is string && isValidId(data.boardId)
+        && data.boardTitle is string && data.boardTitle.size() >= 1 && data.boardTitle.size() <= 80
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.active is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSubtaskList(list) {
+      return list is list
+        && list.size() <= 20
+        && (list.size() == 0 || (
+          list[0] is map
+          && list[0].keys().hasAll(['id', 'title', 'done'])
+          && list[0].keys().hasOnly(['id', 'title', 'done'])
+          && list[0].id is string && list[0].id.size() <= 64
+          && list[0].title is string && list[0].title.size() <= 4000
+          && list[0].done is bool
+        ));
+    }
+
+    function isValidLinkList(list) {
+      return list is list
+        && list.size() <= 10
+        && (list.size() == 0 || (
+          list[0] is map
+          && list[0].keys().hasAll(['id', 'label', 'url'])
+          && list[0].keys().hasOnly(['id', 'label', 'url'])
+          && list[0].id is string && list[0].id.size() <= 64
+          && list[0].label is string && list[0].label.size() <= 100
+          && list[0].url is string && list[0].url.size() <= 500
+        ));
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll([
+          'title', 'description', 'column', 'priority', 'order', 'progress',
+          'dueDate', 'assigneeId', 'assigneeName', 'assigneePhoto',
+          'subtasks', 'links', 'commentCount', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'description', 'column', 'priority', 'order', 'progress',
+          'dueDate', 'assigneeId', 'assigneeName', 'assigneePhoto',
+          'subtasks', 'links', 'commentCount', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 1500
+        && data.description is string && data.description.size() <= 2000
+        && data.column in ['backlog', 'todo', 'in_progress', 'completed']
+        && data.priority in ['low', 'medium', 'high']
+        && data.order is number && data.order >= 0 && data.order <= 1000000
+        && data.progress is number && data.progress >= 0 && data.progress <= 100
+        && data.dueDate is string && data.dueDate.size() <= 20 && (data.dueDate == '' || data.dueDate.matches('^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2})?$'))
+        && data.assigneeId is string && data.assigneeId.size() <= 128
+        && data.assigneeName is string && data.assigneeName.size() <= 80
+        && data.assigneePhoto is string && data.assigneePhoto.size() <= 500
+        && isValidSubtaskList(data.subtasks)
+        && isValidLinkList(data.links)
+        && data.commentCount is number && data.commentCount >= 0 && data.commentCount <= 10000
+        && data.createdBy is string && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidComment(data) {
+      return data.keys().hasAll(['authorId', 'authorName', 'authorPhoto', 'text', 'createdAt'])
+        && data.keys().hasOnly(['authorId', 'authorName', 'authorPhoto', 'text', 'createdAt'])
+        && data.authorId is string && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.authorPhoto is string && data.authorPhoto.size() <= 500
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidActionList(list) {
+      return list is list
+        && list.size() <= 15
+        && (list.size() == 0 || (
+          list[0] is map
+          && list[0].keys().hasAll(['type', 'label', 'status'])
+          && list[0].keys().hasOnly(['type', 'label', 'status'])
+          && list[0].type is string && list[0].type.size() <= 40
+          && list[0].label is string && list[0].label.size() <= 160
+          && list[0].status in ['applied', 'failed', 'undone']
+        ));
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['role', 'content', 'actions', 'authorId', 'createdAt'])
+        && data.keys().hasOnly(['role', 'content', 'actions', 'authorId', 'createdAt'])
+        && data.role in ['user', 'assistant']
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 4000
+        && isValidActionList(data.actions)
+        && data.authorId is string && isValidId(data.authorId)
+        && data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Users (PII isolated under /private/info)
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if false;
+      allow create: if isVerified() && isOwner(userId) && isValidId(userId)
+        && isValidPublicUser(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isOwner(userId) && isValidId(userId)
+        && isValidPublicUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']);
+      allow delete: if false;
+
+      match /private/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId);
+        allow list: if false;
+        allow create: if isVerified() && isOwner(userId) && isValidId(userId) && docId == 'info'
+          && isValidPrivateUserInfo(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isOwner(userId) && isValidId(userId) && docId == 'info'
+          && isValidPrivateUserInfo(incoming())
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'themePreference', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /boardRefs/{boardId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(boardId);
+        allow list: if isOwner(userId) && isValidId(userId);
+        allow create: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(boardId)
+          && isValidUserBoardRef(incoming())
+          && incoming().boardId == boardId
+          && incoming().joinedAt == request.time;
+        allow update: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(boardId)
+          && isValidUserBoardRef(incoming())
+          && incoming().boardId == existing().boardId
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'type', 'role', 'accentColor', 'pinned']);
+        allow delete: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(boardId);
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Boards & Membership Master Gate
+    // -------------------------------------------------------------------------
+    match /boards/{boardId} {
+      allow get: if isSignedIn() && isValidId(boardId) && isBoardMember(boardId);
+      allow list: if false;
+      allow create: if isVerified() && isValidId(boardId)
+        && isValidBoard(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/boards/$(boardId)/members/$(request.auth.uid));
+      allow update: if isVerified() && isValidId(boardId)
+        && isValidBoard(incoming())
+        && isBoardOwner(boardId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'type', 'accentColor', 'inviteCode', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(boardId) && isBoardOwner(boardId);
+
+      match /members/{memberId} {
+        allow get: if isSignedIn() && isValidId(boardId) && isValidId(memberId)
+          && (memberId == request.auth.uid || isBoardMember(boardId));
+        allow list: if isSignedIn() && isBoardMember(boardId);
+        allow create: if isVerified() && isValidId(boardId) && isValidId(memberId)
+          && isValidBoardMember(incoming())
+          && incoming().uid == memberId
+          && memberId == request.auth.uid
+          && incoming().joinedAt == request.time
+          && (
+            (incoming().role == 'owner'
+              && getAfter(/databases/$(database)/documents/boards/$(boardId)).data.ownerId == request.auth.uid)
+            ||
+            (incoming().role == 'editor'
+              && incoming().inviteCodeUsed.size() >= 6
+              && incoming().inviteCodeUsed.size() <= 32
+              && exists(/databases/$(database)/documents/boardInvites/$(incoming().inviteCodeUsed))
+              && get(/databases/$(database)/documents/boardInvites/$(incoming().inviteCodeUsed)).data.boardId == boardId
+              && get(/databases/$(database)/documents/boardInvites/$(incoming().inviteCodeUsed)).data.active == true)
+          );
+        allow update: if isVerified() && isValidId(boardId) && isValidId(memberId)
+          && isValidBoardMember(incoming())
+          && memberId == request.auth.uid
+          && incoming().uid == existing().uid
+          && incoming().role == existing().role
+          && incoming().inviteCodeUsed == existing().inviteCodeUsed
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL']);
+        allow delete: if isVerified() && isValidId(boardId) && isValidId(memberId)
+          && (
+            (isBoardOwner(boardId) && existing().role != 'owner')
+            || (memberId == request.auth.uid && existing().role != 'owner')
+          );
+      }
+
+      match /tasks/{taskId} {
+        allow get: if isSignedIn() && isValidId(boardId) && isValidId(taskId) && isBoardMember(boardId);
+        allow list: if isSignedIn() && isBoardMember(boardId);
+        allow create: if isVerified() && isValidId(boardId) && isValidId(taskId)
+          && isValidTask(incoming())
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isBoardMember(boardId);
+        allow update: if isVerified() && isValidId(boardId) && isValidId(taskId)
+          && isValidTask(incoming())
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isBoardMember(boardId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'description', 'column', 'priority', 'order', 'progress',
+            'dueDate', 'assigneeId', 'assigneeName', 'assigneePhoto',
+            'subtasks', 'links', 'commentCount', 'updatedAt'
+          ]);
+        allow delete: if isVerified() && isValidId(boardId) && isValidId(taskId) && isBoardMember(boardId);
+
+        match /comments/{commentId} {
+          allow get: if isSignedIn() && isValidId(boardId) && isValidId(taskId) && isValidId(commentId) && isBoardMember(boardId);
+          allow list: if isSignedIn() && isBoardMember(boardId);
+          allow create: if isVerified() && isValidId(boardId) && isValidId(taskId) && isValidId(commentId)
+            && isValidComment(incoming())
+            && incoming().authorId == request.auth.uid
+            && incoming().createdAt == request.time
+            && isBoardMember(boardId);
+          allow update: if false;
+          allow delete: if isVerified() && isValidId(boardId) && isValidId(taskId) && isValidId(commentId)
+            && (existing().authorId == request.auth.uid || isBoardOwner(boardId));
+        }
+      }
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(boardId) && isValidId(messageId) && isBoardMember(boardId);
+        allow list: if isSignedIn() && isBoardMember(boardId);
+        allow create: if isVerified() && isValidId(boardId) && isValidId(messageId)
+          && isValidChatMessage(incoming())
+          && incoming().authorId == request.auth.uid
+          && incoming().createdAt == request.time
+          && isBoardMember(boardId);
+        allow update: if isVerified() && isValidId(boardId) && isValidId(messageId)
+          && isValidChatMessage(incoming())
+          && isBoardMember(boardId)
+          && incoming().role == existing().role
+          && incoming().content == existing().content
+          && incoming().authorId == existing().authorId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['actions']);
+        allow delete: if isVerified() && isValidId(boardId) && isValidId(messageId) && isBoardMember(boardId);
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Revocable Team Board Invite Codes
+    // -------------------------------------------------------------------------
+    match /boardInvites/{inviteCode} {
+      allow get: if isSignedIn() && isValidId(inviteCode) && inviteCode.size() >= 6 && inviteCode.size() <= 32;
+      allow list: if false;
+      allow create: if isVerified() && isValidId(inviteCode) && inviteCode.size() >= 6 && inviteCode.size() <= 32
+        && isValidBoardInvite(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && isBoardOwner(incoming().boardId);
+      allow update: if isVerified() && isValidId(inviteCode)
+        && isValidBoardInvite(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().boardId == existing().boardId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['active', 'boardTitle']);
+      allow delete: if isVerified() && isValidId(inviteCode) && existing().ownerId == request.auth.uid;
+    }
+  }
+}

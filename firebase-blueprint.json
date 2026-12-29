@@ -1,0 +1,402 @@
+{
+  "entities": {
+    "PublicUser": {
+      "title": "Public User Profile",
+      "description": "Non-sensitive public profile fields displayed on shared board member lists and task assignees.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "photoURL", "createdAt", "updatedAt"]
+    },
+    "PrivateUserInfo": {
+      "title": "Private User Info",
+      "description": "Owner-only PII and preferences isolated from public profiles.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "themePreference": {
+          "type": "string",
+          "enum": ["light", "dark", "system"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "themePreference", "createdAt", "updatedAt"]
+    },
+    "UserBoardRef": {
+      "title": "User Board Reference",
+      "description": "Per-user board index allowing fast scoped listing of personal and joined shared boards.",
+      "type": "object",
+      "properties": {
+        "boardId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "type": {
+          "type": "string",
+          "enum": ["personal", "team"]
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "editor"]
+        },
+        "accentColor": {
+          "type": "string",
+          "enum": ["teal", "amber", "lavender", "rose"]
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "pinned": {
+          "type": "boolean"
+        }
+      },
+      "required": ["boardId", "title", "type", "role", "accentColor", "joinedAt"]
+    },
+    "Board": {
+      "title": "Kanban Board",
+      "description": "A personal or shared team Kanban board.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "type": {
+          "type": "string",
+          "enum": ["personal", "team"]
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accentColor": {
+          "type": "string",
+          "enum": ["teal", "amber", "lavender", "rose"]
+        },
+        "inviteCode": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["title", "description", "type", "ownerId", "accentColor", "inviteCode", "createdAt", "updatedAt"]
+    },
+    "BoardMember": {
+      "title": "Board Member",
+      "description": "Authorized member of a board governing RBAC on subcollections.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "editor"]
+        },
+        "inviteCodeUsed": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "photoURL", "role", "inviteCodeUsed", "joinedAt"]
+    },
+    "BoardInvite": {
+      "title": "Board Invite Code",
+      "description": "Shareable invite record enabling signed-in users to join a team board using a revocable code.",
+      "type": "object",
+      "properties": {
+        "boardId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "boardTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["boardId", "boardTitle", "ownerId", "active", "createdAt"]
+    },
+    "Task": {
+      "title": "Kanban Task",
+      "description": "An actionable card inside one of the four board columns.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1500,
+          "description": "Task title (up to 100 words)."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "column": {
+          "type": "string",
+          "enum": ["backlog", "todo", "in_progress", "completed"]
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["low", "medium", "high"]
+        },
+        "order": {
+          "type": "number"
+        },
+        "progress": {
+          "type": "number"
+        },
+        "dueDate": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Optional due date (YYYY-MM-DD) or date with time (YYYY-MM-DDTHH:mm)."
+        },
+        "assigneeId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "assigneeName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "assigneePhoto": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "subtasks": {
+          "type": "array"
+        },
+        "links": {
+          "type": "array"
+        },
+        "commentCount": {
+          "type": "number"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "title",
+        "description",
+        "column",
+        "priority",
+        "order",
+        "progress",
+        "dueDate",
+        "assigneeId",
+        "assigneeName",
+        "assigneePhoto",
+        "subtasks",
+        "links",
+        "commentCount",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TaskComment": {
+      "title": "Task Comment",
+      "description": "Discussion comment on a task card.",
+      "type": "object",
+      "properties": {
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "authorPhoto": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["authorId", "authorName", "authorPhoto", "text", "createdAt"]
+    },
+    "ChatMessage": {
+      "title": "AI Assistant Message",
+      "description": "Persisted chat turn inside a board's integrated AI assistant drawer.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["user", "assistant"]
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "actions": {
+          "type": "array"
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["role", "content", "actions", "authorId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/PublicUser" },
+      "description": "Public user profiles for displaying names and avatars on shared boards."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/PrivateUserInfo" },
+      "description": "Owner-isolated private user email and theme preference."
+    },
+    "/users/{userId}/boardRefs/{boardId}": {
+      "schema": { "$ref": "#/entities/UserBoardRef" },
+      "description": "Scoped list of boards owned by or joined by the user."
+    },
+    "/boards/{boardId}": {
+      "schema": { "$ref": "#/entities/Board" },
+      "description": "Personal and shared team Kanban boards."
+    },
+    "/boards/{boardId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/BoardMember" },
+      "description": "Master Gate RBAC membership list for each board."
+    },
+    "/boardInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/BoardInvite" },
+      "description": "Lookup table for revocable team board invite codes."
+    },
+    "/boards/{boardId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/Task" },
+      "description": "Task cards belonging to a board."
+    },
+    "/boards/{boardId}/tasks/{taskId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/TaskComment" },
+      "description": "Comments thread on an individual task card."
+    },
+    "/boards/{boardId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Persisted AI assistant chat messages scoped to a board."
+    }
+  }
+}
